@@ -1464,19 +1464,34 @@ struct TryExtrapolateOperator {
 			return Operation<T>(hi, 1 - d, lo, result);
 		}
 		const auto delta = LossyNumericCast<double>(hi) - LossyNumericCast<double>(lo);
-		T offset;
+
+		// A signed offset can exceed the original type even when the
+		// extrapolated result is representable. Widen before arithmetic
+		// and check the original type only after computing the result.
+		using wide_t = std::conditional_t<std::is_signed<T>::value,
+		                                  std::conditional_t<sizeof(T) < sizeof(int64_t), int64_t, hugeint_t>, T>;
+
+		const auto base = static_cast<wide_t>(lo);
+		wide_t offset;
+		wide_t wide_result;
+
 		if (d < 0) {
 			if (!TryCast::Operation(delta * (-d), offset)) {
 				return false;
 			}
-			return TrySubtractOperator::Operation(lo, offset, result);
-			;
+			if (!TrySubtractOperator::Operation(base, offset, wide_result)) {
+				return false;
+			}
+		} else {
+			if (!TryCast::Operation(delta * d, offset)) {
+				return false;
+			}
+			if (!TryAddOperator::Operation(base, offset, wide_result)) {
+				return false;
+			}
 		}
 
-		if (!TryCast::Operation(delta * d, offset)) {
-			return false;
-		}
-		return TryAddOperator::Operation(lo, offset, result);
+		return TryCast::Operation(wide_result, result);
 	}
 };
 

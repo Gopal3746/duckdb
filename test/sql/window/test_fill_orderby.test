@@ -378,3 +378,121 @@ ORDER BY x;
 2	-5	-5
 3	9	9
 
+
+# Regression (#30258): extrapolation offset exceeds the integer type
+# even though the final result is representable.
+query II
+SELECT x, fill(y) OVER (ORDER BY x)
+FROM (VALUES (0, -100::TINYINT),
+             (10, 50::TINYINT),
+             (11, NULL::TINYINT)) t(x, y)
+ORDER BY x;
+----
+0	-100
+10	50
+11	65
+
+# Decreasing endpoints
+query II
+SELECT x, fill(y) OVER (ORDER BY x)
+FROM (VALUES (0, 100::TINYINT),
+             (10, -50::TINYINT),
+             (11, NULL::TINYINT)) t(x, y)
+ORDER BY x;
+----
+0	100
+10	-50
+11	-65
+
+# Left extrapolation with a large intermediate offset
+query II
+SELECT x, fill(y) OVER (ORDER BY x)
+FROM (VALUES (-150, NULL::TINYINT),
+             (0, 100::TINYINT),
+             (10, 110::TINYINT)) t(x, y)
+ORDER BY x;
+----
+-150	-50
+0	100
+10	110
+
+# Genuinely out-of-range results must remain NULL
+query II
+SELECT x, fill(y) OVER (ORDER BY x)
+FROM (VALUES (-2, NULL::TINYINT),
+             (0, -100::TINYINT),
+             (10, 50::TINYINT),
+             (16, NULL::TINYINT)) t(x, y)
+ORDER BY x;
+----
+-2	NULL
+0	-100
+10	50
+16	NULL
+
+# Preserve offset rounding semantics
+query II
+SELECT x, fill(y) OVER (ORDER BY x)
+FROM (VALUES (0, -101::TINYINT),
+             (20, 49::TINYINT),
+             (21, NULL::TINYINT)) t(x, y)
+ORDER BY x;
+----
+0	-101
+20	49
+21	57
+
+# BIGINT extrapolation requiring a wider intermediate
+query II
+SELECT x, fill(y) OVER (ORDER BY x)
+FROM (VALUES (0, -4611686018427387904::BIGINT),
+             (4, 4611686018427387904::BIGINT),
+             (5, NULL::BIGINT)) t(x, y)
+ORDER BY x;
+----
+0	-4611686018427387904
+4	4611686018427387904
+5	6917529027641081856
+
+# SMALLINT extrapolation with a wide intermediate
+query II
+SELECT x, fill(y) OVER (ORDER BY x)
+FROM (VALUES (0, -30000::SMALLINT),
+             (10, 10000::SMALLINT),
+             (11, NULL::SMALLINT)) t(x, y)
+ORDER BY x;
+----
+0	-30000
+10	10000
+11	14000
+
+# INTEGER extrapolation with a wide intermediate
+query II
+SELECT x, fill(y) OVER (ORDER BY x)
+FROM (VALUES (0, -2000000000::INTEGER),
+             (10, 1000000000::INTEGER),
+             (11, NULL::INTEGER)) t(x, y)
+ORDER BY x;
+----
+0	-2000000000
+10	1000000000
+11	1300000000
+
+# Exact TINYINT boundaries and adjacent out-of-range values
+query II
+SELECT x, fill(y) OVER (ORDER BY x)
+FROM (VALUES (-29, NULL::TINYINT),
+             (-28, NULL::TINYINT),
+             (0, -100::TINYINT),
+             (150, 50::TINYINT),
+             (227, NULL::TINYINT),
+             (228, NULL::TINYINT)) t(x, y)
+ORDER BY x;
+----
+-29	NULL
+-28	-128
+0	-100
+150	50
+227	127
+228	NULL
+
